@@ -1,0 +1,30 @@
+/* Put urgent operational signals before the dashboard's deeper detail. */
+.priority-board { margin: 0 0 22px; padding: 18px; border: 1px solid var(--border); border-radius: 16px; background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 5%, var(--surface)), var(--surface) 52%); box-shadow: var(--shadow-panel); }
+.priority-board__header { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.priority-board__header .eyebrow { margin: 0 0 5px; font-size: .65rem; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+.priority-board__header h2 { margin: 0; color: var(--ink); font-size: 1.12rem; letter-spacing: -.025em; }
+.priority-board__header p { margin: 4px 0 0; color: var(--muted); font-size: .79rem; line-height: 1.45; }
+.priority-board__count { flex: 0 0 auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--success) 24%, var(--border)); border-radius: 999px; color: var(--success); background: color-mix(in srgb, var(--success) 8%, var(--surface)); font-size: .7rem; font-weight: 800; }
+.priority-board__count.is-active { border-color: color-mix(in srgb, var(--warning) 30%, var(--border)); color: var(--warning); background: color-mix(in srgb, var(--warning) 9%, var(--surface)); }
+.priority-board__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.priority-item { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: center; gap: 0 10px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; color: var(--ink); background: var(--surface); text-decoration: none; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+.priority-item:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 36%, var(--border)); box-shadow: var(--shadow-panel); }
+.priority-item__icon { grid-row: span 2; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); font-size: 1rem; font-weight: 850; }
+.priority-item--critical .priority-item__icon { color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, var(--surface)); }
+.priority-item--warning .priority-item__icon { color: var(--warning); background: color-mix(in srgb, var(--warning) 11%, var(--surface)); }
+.priority-item__copy { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.priority-item__copy small { color: var(--muted); font-size: .59rem; font-weight: 850; letter-spacing: .1em; }
+.priority-item__copy strong { grid-row: span 2; grid-column: 2; color: var(--ink); font-size: 1.38rem; font-variant-numeric: tabular-nums; line-height: 1; }
+.priority-item__copy > span { overflow: hidden; color: var(--muted); font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
+.priority-item__link { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); color: var(--accent); font-size: .68rem; font-weight: 800; }
+.priority-board:not(.priority-board--active) { background: color-mix(in srgb, var(--success) 4%, var(--surface)); }
+
+/* Keep common state labels readable and consistent across operational lists. */
+:is(.status-pill--danger, .status-cancelled, .order-status--cancelled, .inventory-status--out-of-stock) { color: var(--danger) !important; background: color-mix(in srgb, var(--danger) 12%, var(--surface)) !important; }
+:is(.status-pill--warning, .status-pending, .order-status--pending, .order-status--confirmed, .inventory-status--low-stock) { color: var(--warning) !important; background: color-mix(in srgb, var(--warning) 13%, var(--surface)) !important; }
+:is(.status-pill--success, .status-completed, .order-status--completed, .inventory-status--in-stock) { color: var(--success) !important; background: color-mix(in srgb, var(--success) 11%, var(--surface)) !important; }
+:is(.orders-table tbody tr.orders-table__row--pending, .orders-table tbody tr.orders-table__row--pending:hover) { background: color-mix(in srgb, var(--warning) 10%, var(--surface)) !important; box-shadow: inset 4px 0 0 var(--warning); }
+:is(.orders-table tbody tr.orders-table__row--pending td:first-child strong) { color: var(--warning) !important; }
+:is(.status-pill, .order-status, .employee-status, .inventory-status) { font-weight: 800; }
+@media (max-width: 760px) { .priority-board { padding: 14px; } .priority-board__grid { grid-template-columns: 1fr; gap: 8px; } .priority-item { grid-template-columns: 36px minmax(0, 1fr) auto; } .priority-item__icon { grid-row: 1 / span 2; } .priority-item__link { grid-column: 3; grid-row: 1 / span 2; align-items: center; margin: 0; padding: 0; border: 0; text-align: right; } }
+@media (prefers-reduced-motion: reduce) { .priority-item { transition: none; } }

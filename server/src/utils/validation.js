@@ -28,15 +28,19 @@ export const validateRegisterInput = (body) => {
   }
 
   const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+  const restaurantName = typeof body.restaurantName === "string" ? body.restaurantName.trim() : "My Restaurant";
   const email = normalizeEmail(body.email);
 
   if (fullName.length < 2 || fullName.length > 100) {
     throw new AppError("Full name must be between 2 and 100 characters.", 400);
   }
+  if (restaurantName.length < 2 || restaurantName.length > 120) {
+    throw new AppError("Restaurant name must be between 2 and 120 characters.", 400);
+  }
 
   ensureEmail(email);
   ensurePassword(body.password);
-  return { fullName, email, password: body.password };
+  return { fullName, restaurantName, email, password: body.password };
 };
 
 export const validateLoginInput = (body) => {
@@ -73,4 +77,26 @@ export const validateResetPasswordInput = (body) => {
   const { email, otp } = validateOtpInput(body);
   ensurePassword(body.password);
   return { email, otp, password: body.password };
+};
+
+export const validateProfileInput = (body) => {
+  if (!isPlainObject(body)) throw new AppError("Request body must be a JSON object.", 400);
+  const fullName = typeof body.fullName === "string" ? body.fullName.trim() : "";
+  if (fullName.length < 2 || fullName.length > 100) throw new AppError("Full name must be between 2 and 100 characters.", 400);
+  return { fullName };
+};
+
+export const validateChangePasswordInput = (body) => {
+  if (!isPlainObject(body)) throw new AppError("Request body must be a JSON object.", 400);
+  if (typeof body.currentPassword !== "string" || !body.currentPassword || body.currentPassword.length > 128) throw new AppError("Enter your current password.", 400);
+  ensurePassword(body.newPassword);
+  if (body.currentPassword === body.newPassword) throw new AppError("Choose a new password different from your current one.", 400);
+  return { currentPassword: body.currentPassword, newPassword: body.newPassword };
+};
+
+export const validateRestaurantName = (body) => {
+  if (!isPlainObject(body)) throw new AppError("Request body must be a JSON object.", 400);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (name.length < 2 || name.length > 120) throw new AppError("Restaurant name must be between 2 and 120 characters.", 400);
+  return name;
 };

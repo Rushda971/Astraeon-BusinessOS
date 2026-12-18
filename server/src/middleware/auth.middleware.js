@@ -1,5 +1,8 @@
 import { AppError } from "../utils/app-error.js";
 import { verifyToken } from "../utils/jwt.js";
+import prisma from "../config/prisma.js";
+import { runWithRestaurant } from "../utils/tenant-context.js";
+import { permissionsForRole } from "../utils/permissions.js";
 
 const readCookie = (cookieHeader, name) => {
   if (!cookieHeader) return null;
@@ -8,7 +11,7 @@ const readCookie = (cookieHeader, name) => {
   return value ? decodeURIComponent(value.slice(prefix.length)) : null;
 };
 
-export const authenticate = (req, _res, next) => {
+export const createAuthenticate = (findSession = (tokenId) => prisma.authSession.findUnique({ where: { tokenId }, include: { user: { select: { id: true, restaurantId: true, email: true, role: true, status: true } } } })) => async (req, _res, next) => {
   try {
     const authorization = req.headers.authorization;
     const bearerToken = authorization?.startsWith("Bearer ") ? authorization.slice(7).trim() : null;
@@ -21,8 +24,15 @@ export const authenticate = (req, _res, next) => {
     }
 
     const payload = verifyToken(token);
-    req.user = { id: payload.sub, email: payload.email, role: payload.role };
-    return next();
+    if (!payload.jti) throw new AppError("Invalid or expired authentication token.", 401);
+    const session = await findSession(payload.jti);
+    const sessionUser = session?.user;
+    if (!session || session.userId !== Number(payload.sub) || session.revokedAt || session.expiresAt <= new Date() || !sessionUser || sessionUser.status !== 'ACTIVE') {
+      throw new AppError("Invalid or expired authentication token.", 401);
+    }
+    req.user = { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role, restaurantId: sessionUser.restaurantId, permissions: permissionsForRole(sessionUser.role) };
+    req.authSessionId = payload.jti;
+    return runWithRestaurant(sessionUser.restaurantId, next);
   } catch (error) {
     if (error.name === "TokenExpiredError" || error.name === "JsonWebTokenError") {
       return next(new AppError("Invalid or expired authentication token.", 401));
@@ -31,3 +41,5 @@ export const authenticate = (req, _res, next) => {
     return next(error);
   }
 };
+
+export const authenticate = createAuthenticate();

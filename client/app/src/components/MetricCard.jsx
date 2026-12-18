@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 
 const iconPaths = {
   revenue: 'M12 3v18m4-14.5a4 4 0 0 0-4-1.5 4 4 0 0 0-4 7c0 2.2 1.8 4 4 4a4 4 0 0 1-4 4 4 4 0 0 1-4-1.5',
@@ -7,14 +7,15 @@ const iconPaths = {
   team: 'M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20m13-9a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm2 3.7a4 4 0 0 1 3 3.8V20',
 };
 
-export default function MetricCard({ title, value, detail, trend, tone = 'tomato', icon = 'revenue', points = '4,24 18,18 31,22 45,7 59,19 72,13 87,3 100,14' }) {
+export default function MetricCard({ title, value, detail, trend, tone = 'tomato', icon = 'revenue', points, sparkLabel }) {
+  const reduceMotion = useReducedMotion();
   return (
     <motion.article
       className={`metric-card metric-card--${tone}`}
-      initial={{ opacity: 0, y: 16 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: 'easeOut' }}
-      whileHover={{ y: -4 }}
+      transition={{ duration: reduceMotion ? 0 : 0.35, ease: 'easeOut' }}
+      whileHover={reduceMotion ? undefined : { y: -2 }}
     >
       <div className="metric-card__header">
         <span className="metric-card__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={iconPaths[icon]} /></svg></span>
@@ -22,9 +23,9 @@ export default function MetricCard({ title, value, detail, trend, tone = 'tomato
       </div>
       <div className="metric-card__value-row">
         <h3>{value}</h3>
-        <svg className="metric-card__spark" viewBox="0 0 104 28" preserveAspectRatio="none" aria-hidden="true"><polyline points={points} /></svg>
+        {points && <span className="metric-card__spark-wrap"><small>{sparkLabel ? `${sparkLabel} TREND` : 'TREND'}</small><svg className="metric-card__spark" viewBox="0 0 104 28" preserveAspectRatio="none" role="img" aria-label={`${title} trend over ${sparkLabel || 'the selected period'}`}><title>{title} trend · {sparkLabel || 'selected period'}</title><polyline points={points} /></svg></span>}
       </div>
-      <p><strong>{trend}</strong> {detail}</p>
+      <p>{trend && trend !== 'Live' && <strong>{trend}</strong>} <span className="metric-card__detail">{detail}</span></p>
     </motion.article>
   );
 }

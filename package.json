@@ -2,7 +2,10 @@
   "name": "astraeon-businessos",
   "private": true,
   "scripts": {
+    "install:all": "npm ci && npm ci --prefix server && npm ci --prefix client/app",
     "dev": "concurrently --kill-others-on-fail --names backend,frontend --prefix-colors blue,green \"npm --prefix server run dev\" \"npm --prefix client/app run dev\"",
+    "test": "npm --prefix server test && npm --prefix client/app test",
+    "check": "npm test && npm --prefix server run prisma:validate && npm --prefix client/app run build",
     "db:generate": "npm --prefix server run prisma:generate",
     "db:migrate": "npm --prefix server run prisma:migrate",
     "db:seed": "npm --prefix server run prisma:seed"

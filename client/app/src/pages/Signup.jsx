@@ -8,6 +8,7 @@ export default function Signup() {
   const navigate = useNavigate();
   const [form, setForm] = useState({
     fullName: '',
+    restaurantName: '',
     email: '',
     password: '',
     confirmPassword: '',
@@ -39,6 +40,7 @@ export default function Signup() {
         method: 'POST',
         body: JSON.stringify({
           fullName: form.fullName,
+          restaurantName: form.restaurantName,
           email: form.email,
           password: form.password,
         }),
@@ -96,6 +98,11 @@ export default function Signup() {
               <label>
                 <span>Full Name</span>
                 <input name="fullName" type="text" value={form.fullName} onChange={handleChange} placeholder="Rushda Ali" required />
+              </label>
+
+              <label>
+                <span>Restaurant name</span>
+                <input name="restaurantName" type="text" value={form.restaurantName} onChange={handleChange} placeholder="Your restaurant" minLength={2} maxLength={120} required />
               </label>
 
               <label>

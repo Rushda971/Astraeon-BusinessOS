@@ -30,20 +30,20 @@ export default function ScrollWave({ feature = false }) {
       context.clearRect(0, 0, width, height);
       const theme = document.documentElement.dataset.theme;
       const dark = theme === 'dark';
-      const rows = 31;
-      const columns = Math.max(80, Math.floor(width / 9));
+      const rows = 25;
+      const columns = Math.max(48, Math.floor(width / 11));
       for (let row = 0; row < rows; row += 1) {
         const depth = row / (rows - 1);
         const base = theme === 'tomato' ? (row % 4 === 0 ? [196, 59, 48] : [47, 118, 60]) : dark ? [229, 198, 163] : [128, 0, 32];
         for (let column = 0; column < columns; column += 1) {
           const across = column / (columns - 1);
           const x = across * width;
-          const wave = Math.sin(across * 10 + time * .00055 + scroll * .003) * 18 + Math.cos(across * 4.5 - time * .0004) * 11;
-          const y = height * (.26 + depth * .7) + wave * (0.28 + depth) + Math.sin(across * 19 + depth * 7 + time * .0008) * 3;
+          const wave = Math.sin(across * 9 + time * .0005 + scroll * .003) * 24 + Math.cos(across * 4.2 - time * .00038) * 13;
+          const y = height * (.28 + depth * .68) + wave * (0.34 + depth) + Math.sin(across * 16 + depth * 7 + time * .0007) * 4;
           const distance = Math.hypot(x - pointerX, y - pointerY);
           const influence = Math.max(0, 1 - distance / 145);
-          const alpha = .1 + depth * .34 + influence * .2;
-          const size = .65 + depth * .75 + influence * .9;
+          const alpha = .12 + depth * .42 + influence * .2;
+          const size = .75 + depth * .8 + influence * .85;
           context.fillStyle = `rgba(${base.join(',')},${alpha})`;
           context.beginPath();
           context.arc(x, y - influence * 18, size, 0, Math.PI * 2);
@@ -69,8 +69,8 @@ export default function ScrollWave({ feature = false }) {
   }, [feature]);
   const canvas = <canvas ref={canvasRef} className={feature ? 'app-wave-background app-wave-feature__canvas' : 'app-wave-background'} aria-hidden="true" />;
   if (!feature) return canvas;
-  return <section className="dashboard-wave-feature" aria-label="Interactive animated wave field">
-    <div className="dashboard-wave-feature__copy"><span className="eyebrow">A little motion, a little calm</span><h2>Good service has its own rhythm.</h2><p>Move your pointer across the field and watch the wave respond.</p></div>
-    {canvas}<span className="dashboard-wave-feature__caption">ASTRAEON · RESTAURANT OPERATIONS</span>
+  return <section className="dashboard-wave-feature" aria-label="Restaurant operations">
+    <div className="dashboard-wave-feature__copy"><span className="eyebrow">A calmer way to run service</span><h2>Good service has its own rhythm.</h2></div>
+    {canvas}<span className="dashboard-wave-feature__caption">ASTRAEON <i aria-hidden="true" /> RESTAURANT OPERATIONS</span>
   </section>;
 }

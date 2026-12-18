@@ -1,14 +1,17 @@
 import dotenv from 'dotenv';
 import bcrypt from 'bcrypt';
-import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '../src/generated/postgres-client-tenant/index.js';
 import { fileURLToPath } from 'node:url';
 
 dotenv.config({ path: fileURLToPath(new URL('../.env', import.meta.url)) });
 
 if (process.env.NODE_ENV === 'production') throw new Error('Demo seed is disabled in production.');
 
-const prisma = new PrismaClient();
-const firstOrCreate = async (model, where, data) => (await model.findUnique({ where })) || model.create({ data });
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+});
+const firstOrCreate = async (model, where, data) => (await model.findFirst({ where })) || model.create({ data });
 const renamePrefix = async (model, field, oldPrefix, newPrefix) => {
   const rows = await model.findMany({ where: { [field]: { startsWith: oldPrefix } } });
   for (const row of rows) await model.update({ where: { id: row.id }, data: { [field]: row[field].replace(oldPrefix, newPrefix) } });
@@ -19,12 +22,12 @@ async function seed() {
   await renamePrefix(prisma.order, 'orderNumber', 'DEMO-ORD-', 'ORD-2026-');
   await renamePrefix(prisma.sale, 'saleNumber', 'DEMO-SALE-', 'SAL-2026-');
   for (const [oldName, newName] of [['Demo ingredients','Pantry & produce'],['Demo produce','Fresh produce'],['Demo pantry','Dry pantry'],['Demo dairy & bar','Dairy & beverages']]) {
-    const category = await prisma.inventoryCategory.findUnique({ where: { name: oldName } });
-    if (category && !(await prisma.inventoryCategory.findUnique({ where: { name: newName } }))) await prisma.inventoryCategory.update({ where: { id: category.id }, data: { name: newName, slug: newName.toLowerCase().replaceAll(' & ', '-').replaceAll(' ', '-') } });
+    const category = await prisma.inventoryCategory.findFirst({ where: { name: oldName } });
+    if (category && !(await prisma.inventoryCategory.findFirst({ where: { name: newName } }))) await prisma.inventoryCategory.update({ where: { id: category.id }, data: { name: newName, slug: newName.toLowerCase().replaceAll(' & ', '-').replaceAll(' ', '-') } });
   }
   for (const [oldName, newName] of [['Demo favorites','House favorites'],['Demo mains','Main course'],['Demo desserts','Desserts'],['Demo drinks','Drinks']]) {
-    const category = await prisma.menuCategory.findUnique({ where: { name: oldName } });
-    if (category && !(await prisma.menuCategory.findUnique({ where: { name: newName } }))) await prisma.menuCategory.update({ where: { id: category.id }, data: { name: newName } });
+    const category = await prisma.menuCategory.findFirst({ where: { name: oldName } });
+    if (category && !(await prisma.menuCategory.findFirst({ where: { name: newName } }))) await prisma.menuCategory.update({ where: { id: category.id }, data: { name: newName } });
   }
   for (const [oldName, newName] of [['Astraeon Demo Supply','Astraeon Supply'],['Demo Fresh Market','Green Valley Produce']]) {
     const supplierRecord = await prisma.supplier.findFirst({ where: { name: oldName } });
@@ -49,7 +52,7 @@ async function seed() {
     { employeeCode: 'DEMO-EMP-02', firstName: 'Kabir', lastName: 'Mehta', email: 'kabir.mehta@astraeon.local', phone: '9000000002', department: 'Service', designation: 'Floor Manager', joiningDate: new Date('2024-04-08'), salary: 36000 },
   ]) {
     employee.employeeCode = employee.employeeCode.replace('DEMO-', 'AST-');
-    const existing = await prisma.employee.findUnique({ where: { employeeCode: employee.employeeCode } });
+    const existing = await prisma.employee.findFirst({ where: { employeeCode: employee.employeeCode } });
     if (existing) await prisma.employee.update({ where: { id: existing.id }, data: employee });
     else await prisma.employee.create({ data: employee });
   }
@@ -63,7 +66,7 @@ async function seed() {
   ];
   for (const [index, [firstName, lastName, department, designation, salary]] of team.entries()) {
     const employeeCode = `AST-EMP-${String(index + 3).padStart(2, '0')}`;
-    if (!(await prisma.employee.findUnique({ where: { employeeCode } }))) await prisma.employee.create({ data: {
+    if (!(await prisma.employee.findFirst({ where: { employeeCode } }))) await prisma.employee.create({ data: {
       employeeCode, firstName, lastName, email: `${firstName}.${lastName}@astraeon.local`.toLowerCase(), phone: `900000${String(index + 3).padStart(4, '0')}`,
       department, designation, joiningDate: new Date(Date.now() - (120 + index * 38) * 86400000), salary,
       status: index === 8 ? 'ON_LEAVE' : index === 14 ? 'INACTIVE' : 'ACTIVE',
@@ -83,7 +86,7 @@ async function seed() {
     const slug = categoryName.toLowerCase().replaceAll(' ', '-');
     const itemCategory = await firstOrCreate(prisma.inventoryCategory, { name: categoryName }, { name: categoryName, slug });
     const itemSupplier = index % 2 ? supplier : (await prisma.supplier.findFirst({ where: { name: 'Green Valley Produce' } }) || await prisma.supplier.create({ data: { name: 'Green Valley Produce', contactPerson: 'Pooja Rao', phone: '9000099000', email: 'fresh@astraeon.local' } }));
-    const existing = await prisma.inventoryItem.findUnique({ where: { sku } });
+    const existing = await prisma.inventoryItem.findFirst({ where: { sku } });
     inventoryItems.push(existing || await prisma.inventoryItem.create({ data: { name, sku, unit, currentStock, minimumStock, maximumStock: currentStock * 2, reorderLevel: minimumStock + 3, costPerUnit, sellingPrice, status: currentStock <= minimumStock ? 'LOW_STOCK' : 'IN_STOCK', categoryId: itemCategory.id, supplierId: itemSupplier.id } }));
   }
 

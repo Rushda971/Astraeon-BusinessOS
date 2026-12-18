@@ -24,6 +24,9 @@ export const inventoryApi = {
   createSupplier(data) {
     return apiRequest('/api/inventory/suppliers', { method: 'POST', authenticated: true, body: JSON.stringify(data) });
   },
+  updateSupplier(id, data) {
+    return apiRequest(`/api/inventory/suppliers/${id}`, { method: 'PATCH', authenticated: true, body: JSON.stringify(data) });
+  },
   getInventory(params = {}) {
     return apiRequest(`/api/inventory${withQuery(params)}`, { authenticated: true });
   },
@@ -62,5 +65,26 @@ export const inventoryApi = {
   },
   getReorderSuggestions() {
     return apiRequest('/api/inventory/reorder-suggestions', { authenticated: true });
+  },
+  getBatches(days = 30) {
+    return apiRequest(`/api/inventory/batches${withQuery({ days })}`, { authenticated: true });
+  },
+  wasteBatch(id, data) {
+    return apiRequest(`/api/inventory/batches/${id}/waste`, { method: 'POST', authenticated: true, body: JSON.stringify(data) });
+  },
+  getPurchaseOrders() {
+    return apiRequest('/api/inventory/purchase-orders', { authenticated: true });
+  },
+  createReorderDrafts() {
+    return apiRequest('/api/inventory/purchase-orders/reorder-drafts', { method: 'POST', authenticated: true, body: '{}' });
+  },
+  sendPurchaseOrder(id) {
+    return apiRequest(`/api/inventory/purchase-orders/${id}/send`, { method: 'POST', authenticated: true, body: '{}' });
+  },
+  receivePurchaseOrder(id, lines) {
+    return apiRequest(`/api/inventory/purchase-orders/${id}/receive`, { method: 'POST', authenticated: true, body: JSON.stringify({ lines }) });
+  },
+  cancelPurchaseOrder(id) {
+    return apiRequest(`/api/inventory/purchase-orders/${id}/cancel`, { method: 'POST', authenticated: true, body: '{}' });
   },
 };

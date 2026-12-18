@@ -9,6 +9,9 @@ assertJwtConfig();
 const server = app.listen(port, () => {
   console.log(`Astraeon Restaurant ERP API listening on port ${port}`);
 });
+server.requestTimeout = 30_000;
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 // Close Prisma before Node exits, allowing in-flight database work to finish cleanly.
 const shutdown = async (signal) => {

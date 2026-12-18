@@ -2,83 +2,55 @@ import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import Sidebar from '../components/Sidebar';
 import { apiRequest } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import '../styles/customer-growth.css';
 
-const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
-const customerKey = (name, email) => (email || name || '').trim().toLowerCase();
-
-function collectCustomers(orders, sales) {
-  const customers = new Map();
-  const get = (record) => {
-    const name = record.customerName?.trim();
-    const email = record.customerEmail?.trim() || '';
-    if (!name && !email) return null;
-    const key = customerKey(name, email);
-    if (!customers.has(key)) customers.set(key, { id: key, name: name || email, email, orders: 0, spend: 0, lastVisit: null });
-    const customer = customers.get(key);
-    if (!customer.name && name) customer.name = name;
-    if (!customer.email && email) customer.email = email;
-    return customer;
-  };
-  for (const order of orders) {
-    const customer = get(order);
-    if (customer) {
-      customer.orders += 1;
-      const date = new Date(order.updatedAt || order.createdAt);
-      if (!customer.lastVisit || date > customer.lastVisit) customer.lastVisit = date;
-    }
-  }
-  for (const sale of sales) {
-    const customer = get(sale);
-    if (customer) {
-      if (sale.status === 'COMPLETED') customer.spend += Number(sale.totalAmount) || 0;
-      const date = new Date(sale.updatedAt || sale.createdAt);
-      if (!customer.lastVisit || date > customer.lastVisit) customer.lastVisit = date;
-    }
-  }
-  return [...customers.values()].sort((a, b) => b.orders - a.orders || a.name.localeCompare(b.name));
-}
-
+const money = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+const dateTimeLocal = (days = 0) => { const date = new Date(Date.now() + days * 86_400_000); date.setMinutes(date.getMinutes() - date.getTimezoneOffset()); return date.toISOString().slice(0, 16); };
 export default function Customers() {
-  const [orders, setOrders] = useState([]);
-  const [sales, setSales] = useState([]);
-  const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
+  const { user } = useAuth();
+  const canReadGrowth = user?.permissions?.includes('growth:read');
+  const canManageCustomers = user?.permissions?.includes('customers:manage');
+  const canManagePromotions = user?.permissions?.includes('promotions:manage');
+  const [customers, setCustomers] = useState([]), [growth, setGrowth] = useState(null), [search, setSearch] = useState('');
+  const [aiInsights, setAiInsights] = useState([]), [aiLoading, setAiLoading] = useState(false), [aiError, setAiError] = useState(''), [aiGeneratedAt, setAiGeneratedAt] = useState('');
+  const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [customerForm, setCustomerForm] = useState({ name: '', email: '', phone: '' });
+  const [campaignForm, setCampaignForm] = useState({ name: '', code: '', discountType: 'PERCENT', value: '', minimumSpend: '0', maxRedemptions: '', startsAt: dateTimeLocal(), endsAt: dateTimeLocal(7) });
   const load = async () => {
     setLoading(true);
     try {
-      const [orderResult, saleResult] = await Promise.all([
-        apiRequest('/api/orders?limit=100', { authenticated: true }),
-        apiRequest('/api/sales?limit=100', { authenticated: true }),
-      ]);
-      setOrders(orderResult.data.orders || []);
-      setSales(saleResult.data.sales || []);
-      setError('');
-    } catch (err) {
-      setError(err.message || 'Customer activity could not be loaded.');
-    } finally {
-      setLoading(false);
-    }
+      const requests = [apiRequest('/api/customers', { authenticated: true })];
+      if (canReadGrowth) requests.push(apiRequest('/api/customers/growth', { authenticated: true }));
+      const [customerResult, growthResult] = await Promise.all(requests);
+      setCustomers(customerResult.data.customers || []); if (growthResult) setGrowth(growthResult.data); setError('');
+    } catch (err) { setError(err.message || 'Customer activity could not be loaded.'); }
+    finally { setLoading(false); }
   };
   useEffect(() => { load(); }, []);
-
-  const customers = useMemo(() => collectCustomers(orders, sales), [orders, sales]);
-  const filtered = customers.filter((customer) => `${customer.name} ${customer.email}`.toLowerCase().includes(search.toLowerCase()));
-  const totalSpend = customers.reduce((sum, customer) => sum + customer.spend, 0);
+  const filtered = useMemo(() => customers.filter((customer) => `${customer.name} ${customer.email || ''} ${customer.phone || ''}`.toLowerCase().includes(search.toLowerCase())), [customers, search]);
+  const totalSpend = customers.reduce((sum, customer) => sum + Number(customer.spend || 0), 0);
+  const createCustomer = async (event) => { event.preventDefault(); setSaving(true); setError(''); setNotice(''); try { await apiRequest('/api/customers', { method: 'POST', authenticated: true, body: JSON.stringify(customerForm) }); setCustomerForm({ name: '', email: '', phone: '' }); setNotice('Customer profile saved.'); await load(); } catch (err) { setError(err.message || 'Customer could not be saved.'); } finally { setSaving(false); } };
+  const createCampaign = async (event) => { event.preventDefault(); setSaving(true); setError(''); setNotice(''); try { await apiRequest('/api/customers/campaigns', { method: 'POST', authenticated: true, body: JSON.stringify({ ...campaignForm, startsAt: new Date(campaignForm.startsAt).toISOString(), endsAt: new Date(campaignForm.endsAt).toISOString() }) }); setCampaignForm({ ...campaignForm, name: '', code: '', value: '', maxRedemptions: '' }); setNotice('Campaign created. Its code is ready to use at checkout.'); await load(); } catch (err) { setError(err.message || 'Campaign could not be created.'); } finally { setSaving(false); } };
+  const toggleCampaign = async (campaign) => { setError(''); setNotice(''); try { await apiRequest(`/api/customers/campaigns/${campaign.id}`, { method: 'PATCH', authenticated: true, body: JSON.stringify({ isActive: !campaign.isActive }) }); setNotice(`Campaign ${campaign.isActive ? 'paused' : 'activated'}.`); await load(); } catch (err) { setError(err.message || 'Campaign could not be updated.'); } };
+  const generateAiInsights = async () => {
+    setAiLoading(true); setAiError('');
+    try {
+      const result = await apiRequest('/api/customers/growth/ai-insights', { method: 'POST', authenticated: true, body: '{}' });
+      setAiInsights(result.data?.insights || []); setAiGeneratedAt(result.data?.generatedAt || '');
+    } catch (err) { setAiError(err.message || 'AI recommendations could not be generated.'); }
+    finally { setAiLoading(false); }
+  };
 
   return <div className="dashboard-shell"><Sidebar /><motion.main className="customers-page" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }}>
-    <header className="customers-header"><div><span className="eyebrow">Management</span><h1>Customers</h1><p>Customer list built from your saved orders and sales.</p></div><button className="secondary-button" type="button" onClick={load} disabled={loading}>Refresh</button></header>
-    {error && <div className="form-message form-message--error" role="alert">{error}</div>}
-    <section className="customers-metrics" aria-label="Customer summary">
-      <article><span>Customers</span><strong>{customers.length}</strong></article>
-      <article><span>Orders</span><strong>{orders.length}</strong></article>
-      <article><span>Recorded sales</span><strong>{money.format(totalSpend)}</strong></article>
-    </section>
-    <section className="customers-directory"><div className="customers-directory__tools"><div><h2>Customer directory</h2><p>Names and contact details come from order and sale history.</p></div><input type="search" aria-label="Search customers" placeholder="Search customers" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-      <div className="customers-table-wrap"><table className="customers-table"><thead><tr><th>Customer</th><th>Email</th><th>Orders</th><th>Sales total</th><th>Last activity</th></tr></thead><tbody>
-        {loading ? <tr><td colSpan="5">Loading customers…</td></tr> : filtered.length ? filtered.map((customer) => <tr key={customer.id}><td>{customer.name}</td><td>{customer.email || '—'}</td><td>{customer.orders}</td><td>{money.format(customer.spend)}</td><td>{customer.lastVisit ? customer.lastVisit.toLocaleDateString() : '—'}</td></tr>) : <tr><td colSpan="5">{search ? 'No customers match this search.' : 'No customer history yet. Create an order with a customer name to see them here.'}</td></tr>}
-      </tbody></table></div>
-    </section>
+    <header className="customers-header"><div><span className="eyebrow">Customer growth</span><h1>Customers</h1><p>Track repeat visits, build loyalty, and measure promotion results.</p></div><button className="secondary-button" type="button" onClick={load} disabled={loading}>Refresh</button></header>
+    {error && <div className="form-message form-message--error" role="alert">{error}</div>}{notice && <div className="form-message form-message--success" role="status">{notice}</div>}
+    <section className="customers-metrics customer-growth-metrics" aria-label="Customer summary"><article><span>Customers</span><strong>{customers.length}</strong><small>Identified from customer history</small></article><article><span>Returning guests</span><strong>{growth ? growth.summary.repeatCustomers : '—'}</strong><small>{growth?.summary.repeatRate == null ? 'More linked sales improve this view' : `${growth.summary.repeatRate.toFixed(1)}% of tracked customers`}</small></article><article><span>New this month</span><strong>{growth ? growth.summary.newCustomersLast30Days : '—'}</strong><small>First completed sale in the last 30 days</small></article><article><span>Loyalty points</span><strong>{customers.reduce((sum, customer) => sum + Number(customer.loyaltyPoints || 0), 0)}</strong><small>1 point per ₹100 of eligible sales</small></article></section>
+    {growth && <section className="growth-recommendations"><header><div><span className="eyebrow">Demand signals</span><h2>Practical recommendations</h2></div><small>Based on recorded sales. No messages are sent automatically.</small></header><div>{growth.recommendations.map((item) => <article key={item.title}><span className={`growth-confidence growth-confidence--${item.confidence.toLowerCase()}`}>{item.confidence === 'EARLY_DATA' ? 'Early data' : 'Observed'}</span><h3>{item.title}</h3><p>{item.detail}</p></article>)}</div></section>}
+    {growth && canReadGrowth && <section className="growth-ai-panel"><header><div><span className="eyebrow">Local AI adviser</span><h2>Ideas to grow the business</h2><p>Explore practical ways to improve demand, repeat visits, stock decisions, and profit.</p></div><button className="primary-button" type="button" onClick={generateAiInsights} disabled={aiLoading}>{aiLoading ? 'Thinking…' : aiInsights.length ? 'Refresh ideas' : 'Generate AI ideas'}</button></header><small className="growth-ai-privacy">Runs through Ollama on your server. Sales totals, menu/item names, customer segment counts, and low-stock quantities are processed locally; customer names and contact details are not included.</small>{aiError && <div className="form-message form-message--error" role="alert">{aiError}</div>}{aiInsights.length > 0 && <><div className="growth-ai-cards">{aiInsights.map((insight, index) => <article key={`${insight.title}-${index}`}><span className={`growth-ai-tag growth-ai-tag--${insight.area}`}>{insight.area}</span><h3>{insight.title}</h3><p><strong>Signal</strong>{insight.observation}</p><p><strong>Try</strong>{insight.action}</p><small>{insight.confidence === 'early-data' ? 'Early data' : insight.confidence === 'observed' ? 'Observed in your records' : 'Directional idea'}</small></article>)}</div><small className="growth-ai-time">Generated {new Date(aiGeneratedAt).toLocaleString()}</small></>}</section>}
+    {growth && <div className="growth-panels"><section className="growth-panel"><header><div><span className="eyebrow">Menu demand</span><h2>Top sellers · last 90 days</h2></div></header>{growth.topProducts.length ? <div className="growth-product-list">{growth.topProducts.map((item) => <article key={item.name}><span><strong>{item.name}</strong><small>{Math.round(item.units)} sold</small></span><b>{money.format(item.revenue)}</b></article>)}</div> : <p>No completed sales in this period yet.</p>}</section><section className="growth-panel"><header><div><span className="eyebrow">Retention</span><h2>Customers to win back</h2></div></header><strong className="growth-big-number">{growth.summary.lapsedCustomers}</strong><p>Identified customers with no completed sale in more than 30 days. Use an approved contact process for follow-up.</p></section></div>}
+    <section className="customers-directory"><div className="customers-directory__tools"><div><h2>Customer directory</h2><p>Visits, sales totals, contact details, and earned loyalty points.</p></div><input type="search" aria-label="Search customers" placeholder="Search customers" value={search} onChange={(event) => setSearch(event.target.value)} /></div><div className="customers-table-wrap"><table className="customers-table"><thead><tr><th>Customer</th><th>Email / phone</th><th>Visits</th><th>Sales total</th><th>Loyalty points</th><th>Last activity</th></tr></thead><tbody>{loading ? <tr><td colSpan="6">Loading customers…</td></tr> : filtered.length ? filtered.map((customer) => <tr key={customer.id}><td>{customer.name}</td><td>{customer.email || '—'}{customer.phone && <small>{customer.phone}</small>}</td><td>{customer.orders}</td><td>{money.format(Number(customer.spend || 0))}</td><td>{customer.loyaltyPoints || 0}</td><td>{customer.lastActivity ? new Date(customer.lastActivity).toLocaleDateString() : '—'}</td></tr>) : <tr><td colSpan="6">{search ? 'No customers match this search.' : 'Add customer email at checkout to track repeat visits and loyalty.'}</td></tr>}</tbody></table></div></section>
+    {canManageCustomers && <section className="growth-panel growth-form-panel"><header><div><span className="eyebrow">Customer record</span><h2>Add or update a customer</h2></div></header><form onSubmit={createCustomer}><label>Name<input required maxLength="120" value={customerForm.name} onChange={(e) => setCustomerForm({ ...customerForm, name: e.target.value })} /></label><label>Email<input type="email" required value={customerForm.email} onChange={(e) => setCustomerForm({ ...customerForm, email: e.target.value })} /></label><label>Phone<input maxLength="40" value={customerForm.phone} onChange={(e) => setCustomerForm({ ...customerForm, phone: e.target.value })} /></label><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button></form></section>}
+    {growth && canManagePromotions && <section className="growth-panel growth-campaigns"><header><div><span className="eyebrow">Promotion results</span><h2>Campaigns</h2></div></header><div className="customers-table-wrap"><table className="customers-table"><thead><tr><th>Campaign</th><th>Offer</th><th>Redemptions</th><th>Attributed sales</th><th>Status</th><th /></tr></thead><tbody>{growth.campaigns.length ? growth.campaigns.map((campaign) => <tr key={campaign.id}><td><strong>{campaign.name}</strong><small>Code {campaign.code} · through {new Date(campaign.endsAt).toLocaleDateString()}</small></td><td>{campaign.discountType === 'PERCENT' ? `${campaign.value}% off` : `${money.format(campaign.value)} off`}<small>Minimum spend {money.format(campaign.minimumSpend)}</small></td><td>{campaign.redemptions}{campaign.maxRedemptions ? ` / ${campaign.maxRedemptions}` : ''}</td><td>{money.format(campaign.attributedRevenue)}<small>{campaign.customers} customers</small></td><td>{campaign.isActive ? 'Active' : 'Paused'}</td><td><button className="growth-link-button" onClick={() => toggleCampaign(campaign)}>{campaign.isActive ? 'Pause' : 'Activate'}</button></td></tr>) : <tr><td colSpan="6">No campaigns yet. Create an offer and its results will be recorded at checkout.</td></tr>}</tbody></table></div><form className="growth-campaign-form" onSubmit={createCampaign}><h3>Create a promotion</h3><label>Campaign name<input required maxLength="120" value={campaignForm.name} onChange={(e) => setCampaignForm({ ...campaignForm, name: e.target.value })} /></label><label>Code<input required maxLength="24" value={campaignForm.code} onChange={(e) => setCampaignForm({ ...campaignForm, code: e.target.value.toUpperCase() })} placeholder="WELCOME10" /></label><div className="growth-form-row"><label>Discount<select value={campaignForm.discountType} onChange={(e) => setCampaignForm({ ...campaignForm, discountType: e.target.value })}><option value="PERCENT">Percent</option><option value="FIXED">Fixed amount</option></select></label><label>Value<input required type="number" min="0.01" max={campaignForm.discountType === 'PERCENT' ? 100 : undefined} step="0.01" value={campaignForm.value} onChange={(e) => setCampaignForm({ ...campaignForm, value: e.target.value })} /></label><label>Minimum spend<input type="number" min="0" step="0.01" value={campaignForm.minimumSpend} onChange={(e) => setCampaignForm({ ...campaignForm, minimumSpend: e.target.value })} /></label><label>Use limit<input type="number" min="1" value={campaignForm.maxRedemptions} onChange={(e) => setCampaignForm({ ...campaignForm, maxRedemptions: e.target.value })} placeholder="Unlimited" /></label></div><div className="growth-form-row"><label>Starts<input required type="datetime-local" value={campaignForm.startsAt} onChange={(e) => setCampaignForm({ ...campaignForm, startsAt: e.target.value })} /></label><label>Ends<input required type="datetime-local" value={campaignForm.endsAt} onChange={(e) => setCampaignForm({ ...campaignForm, endsAt: e.target.value })} /></label></div><button className="primary-button" disabled={saving}>{saving ? 'Saving…' : 'Create campaign'}</button></form></section>}
   </motion.main></div>;
 }

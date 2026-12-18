@@ -1,0 +1,919 @@
+// PostgreSQL schema used by local development and hosted deployments.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/postgres-client-tenant"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// Roles are kept as an enum so authorization can grow without changing the API.
+enum Role {
+  OWNER
+  MANAGER
+  HEAD_CHEF
+  CHEF
+  CASHIER
+  INVENTORY_MANAGER
+  ACCOUNTANT
+  STAFF
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+  ON_LEAVE
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERN
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum InventoryStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+}
+
+enum StockMovementType {
+  IN
+  OUT
+  ADJUSTMENT
+  WASTE
+}
+
+enum InventoryBatchMovementDirection {
+  IN
+  OUT
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  APPROVED
+  SENT
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum PaymentDirection {
+  RECEIPT
+  REFUND
+}
+
+enum DiningTableStatus {
+  AVAILABLE
+  RESERVED
+  OCCUPIED
+  CLEANING
+  INACTIVE
+}
+
+enum ReservationStatus {
+  BOOKED
+  CONFIRMED
+  CHECKED_IN
+  SEATED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+  WAITLISTED
+}
+
+enum PromotionDiscountType {
+  PERCENT
+  FIXED
+}
+
+enum LoyaltyEntryType {
+  EARN
+  REVERSAL
+}
+
+enum SaleStatus {
+  COMPLETED
+  PENDING
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PAID
+  PENDING
+  PARTIAL
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum KitchenItemStatus {
+  QUEUED
+  PREPARING
+  READY
+}
+
+model Restaurant {
+  id        Int      @id @default(autoincrement())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users               User[]
+  auditEvents         AuditEvent[]
+  employees           Employee[]
+  inventoryCategories InventoryCategory[]
+  suppliers           Supplier[]
+  inventoryItems      InventoryItem[]
+  sales               Sale[]
+  orders              Order[]
+  stockMovements      StockMovement[]
+  stockAdjustments    StockAdjustment[]
+  wasteRecords        WasteRecord[]
+  menuCategories      MenuCategory[]
+  menuProducts        MenuProduct[]
+  recipeIngredients   RecipeIngredient[]
+  foodSafetyTasks     FoodSafetyTask[]
+  foodSafetyLogs      FoodSafetyLog[]
+  inventoryBatches    InventoryBatch[]
+  purchaseOrders      PurchaseOrder[]
+  expenses            Expense[]
+  diningTables        DiningTable[]
+  reservations        Reservation[]
+  customerProfiles    CustomerProfile[]
+  promotionCampaigns  PromotionCampaign[]
+
+  @@map("restaurants")
+}
+
+model User {
+  id                       Int           @id @default(autoincrement())
+  restaurantId             Int           @default(1)
+  fullName                 String
+  email                    String        @unique
+  password                 String
+  role                     Role          @default(STAFF)
+  emailVerified            Boolean       @default(false)
+  verificationOtpHash      String?
+  verificationOtpExpiresAt DateTime?
+  verificationOtpSentAt    DateTime?
+  resetOtpHash             String?
+  resetOtpExpiresAt        DateTime?
+  resetOtpSentAt           DateTime?
+  status                   AccountStatus @default(ACTIVE)
+  createdAt                DateTime      @default(now())
+  updatedAt                DateTime      @updatedAt
+
+  stockMovements            StockMovement[]     @relation("StockMovementUser")
+  stockAdjustments          StockAdjustment[]   @relation("StockAdjustmentUser")
+  wasteRecords              WasteRecord[]       @relation("WasteRecordUser")
+  sales                     Sale[]
+  orders                    Order[]
+  authSessions              AuthSession[]
+  auditEvents               AuditEvent[]        @relation("AuditActor")
+  foodSafetyLogs            FoodSafetyLog[]
+  purchaseOrdersCreated     PurchaseOrder[]     @relation("PurchaseOrderCreator")
+  purchaseOrdersApproved    PurchaseOrder[]     @relation("PurchaseOrderApprover")
+  paymentsReceived          Payment[]           @relation("PaymentCreator")
+  expensesCreated           Expense[]           @relation("ExpenseCreator")
+  expensesVoided            Expense[]           @relation("ExpenseVoider")
+  reservationsCreated       Reservation[]       @relation("ReservationCreator")
+  promotionCampaignsCreated PromotionCampaign[] @relation("PromotionCreator")
+  employee                  Employee?
+  restaurant                Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@index([restaurantId])
+  @@map("users")
+}
+
+model AuthSession {
+  tokenId   String    @id @db.Uuid
+  userId    Int
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model AuditEvent {
+  id           Int      @id @default(autoincrement())
+  restaurantId Int      @map("restaurant_id")
+  actorId      Int?     @map("actor_id")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  outcome      String   @default("SUCCESS")
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict, map: "audit_events_restaurant_id_fkey")
+  actor      User?      @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull, map: "audit_events_actor_id_fkey")
+
+  @@index([restaurantId, createdAt], map: "audit_events_restaurant_id_created_at_idx")
+  @@index([actorId, createdAt], map: "audit_events_actor_id_created_at_idx")
+  @@index([resourceType, resourceId], map: "audit_events_resource_type_resource_id_idx")
+  @@map("audit_events")
+}
+
+model ApiRateLimitBucket {
+  id           String   @id
+  requestCount Int      @default(0)
+  windowStart  DateTime
+
+  @@index([windowStart])
+  @@map("api_rate_limit_buckets")
+}
+
+model Employee {
+  id                       Int            @id @default(autoincrement())
+  restaurantId             Int            @default(1)
+  userId                   Int?           @unique
+  employeeCode             String
+  firstName                String
+  lastName                 String
+  email                    String
+  phone                    String
+  dateOfBirth              DateTime?
+  address                  String?
+  department               String
+  designation              String
+  employmentType           EmploymentType @default(FULL_TIME)
+  joiningDate              DateTime
+  salary                   Decimal        @db.Decimal(16, 2)
+  status                   EmployeeStatus @default(ACTIVE)
+  profileImage             String?
+  emergencyContactName     String?
+  emergencyContactRelation String?
+  emergencyContactPhone    String?
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
+  user                     User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  restaurant               Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@unique([restaurantId, employeeCode], map: "employees_restaurantId_employeeCode_key")
+  @@unique([restaurantId, email], map: "employees_restaurantId_email_key")
+  @@index([department])
+  @@index([status])
+  @@index([joiningDate])
+  @@index([restaurantId])
+  @@map("employees")
+}
+
+model InventoryCategory {
+  id           Int      @id @default(autoincrement())
+  restaurantId Int      @default(1)
+  name         String
+  slug         String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  items      InventoryItem[]
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@unique([restaurantId, name], map: "inventory_categories_restaurantId_name_key")
+  @@unique([restaurantId, slug], map: "inventory_categories_restaurantId_slug_key")
+  @@index([restaurantId])
+  @@map("inventory_categories")
+}
+
+model Supplier {
+  id            Int      @id @default(autoincrement())
+  restaurantId  Int      @default(1)
+  name          String
+  contactPerson String?
+  phone         String?
+  email         String?
+  address       String?
+  notes         String?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  items            InventoryItem[]
+  stockMovements   StockMovement[]
+  purchaseOrders   PurchaseOrder[]
+  restaurant       Restaurant       @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  inventoryBatches InventoryBatch[]
+
+  @@index([restaurantId])
+  @@map("suppliers")
+}
+
+model InventoryItem {
+  id           Int             @id @default(autoincrement())
+  restaurantId Int             @default(1)
+  name         String
+  sku          String
+  unit         String
+  currentStock Float           @default(0)
+  minimumStock Float           @default(0)
+  maximumStock Float?
+  reorderLevel Float?
+  costPerUnit  Decimal?        @db.Decimal(16, 2)
+  sellingPrice Decimal?        @db.Decimal(16, 2)
+  status       InventoryStatus @default(IN_STOCK)
+  categoryId   Int
+  supplierId   Int?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  category           InventoryCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  supplier           Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  movements          StockMovement[]
+  stockAdjustments   StockAdjustment[]
+  wasteRecords       WasteRecord[]
+  saleItems          SaleItem[]
+  restaurant         Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  orderItems         OrderItem[]
+  menuProducts       MenuProduct[]
+  recipeIngredients  RecipeIngredient[]
+  batches            InventoryBatch[]
+  purchaseOrderLines PurchaseOrderLine[]
+
+  @@unique([restaurantId, sku], map: "inventory_items_restaurantId_sku_key")
+  @@index([categoryId])
+  @@index([supplierId])
+  @@index([status])
+  @@index([restaurantId])
+  @@map("inventory_items")
+}
+
+model Sale {
+  id                 Int           @id @default(autoincrement())
+  restaurantId       Int           @default(1)
+  saleNumber         String        @unique
+  customerName       String?
+  customerEmail      String?
+  status             SaleStatus    @default(COMPLETED)
+  paymentStatus      PaymentStatus @default(PAID)
+  paymentAmountKnown Boolean       @default(true)
+  subtotal           Decimal       @db.Decimal(16, 2)
+  discount           Decimal       @default(0) @db.Decimal(16, 2)
+  tax                Decimal       @default(0) @db.Decimal(16, 2)
+  totalAmount        Decimal       @db.Decimal(16, 2)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  userId             Int
+  customerId         Int?
+  promotionId        Int?
+
+  user           User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items          SaleItem[]
+  payments       Payment[]
+  order          Order?
+  restaurant     Restaurant             @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  customer       CustomerProfile?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  promotion      PromotionCampaign?     @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+  loyaltyEntries CustomerLoyaltyEntry[]
+
+  @@index([restaurantId, createdAt])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([customerId, createdAt])
+  @@index([promotionId, createdAt])
+  @@map("sales")
+}
+
+model Order {
+  id            Int         @id @default(autoincrement())
+  restaurantId  Int         @default(1)
+  orderNumber   String      @unique
+  customerName  String?
+  customerEmail String?
+  status        OrderStatus @default(PENDING)
+  confirmedAt   DateTime?
+  subtotal      Decimal     @db.Decimal(16, 2)
+  discount      Decimal     @default(0) @db.Decimal(16, 2)
+  tax           Decimal     @default(0) @db.Decimal(16, 2)
+  totalAmount   Decimal     @db.Decimal(16, 2)
+  notes         String?
+  saleId        Int?        @unique
+  userId        Int
+  diningTableId Int?
+  reservationId Int?
+  customerId    Int?
+  promotionId   Int?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  user        User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  sale        Sale?              @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  items       OrderItem[]
+  diningTable DiningTable?       @relation(fields: [diningTableId], references: [id], onDelete: SetNull)
+  reservation Reservation?       @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  restaurant  Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  customer    CustomerProfile?   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  promotion   PromotionCampaign? @relation(fields: [promotionId], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, createdAt])
+  @@index([status])
+  @@index([status, createdAt])
+  @@index([userId])
+  @@index([diningTableId])
+  @@index([reservationId])
+  @@index([customerId, createdAt])
+  @@index([promotionId, createdAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id                   Int               @id @default(autoincrement())
+  orderId              Int
+  inventoryItemId      Int
+  menuProductId        Int?
+  quantity             Float
+  stockQuantity        Decimal           @default(1) @db.Decimal(16, 3)
+  prepTimeMinutes      Int               @default(15)
+  kitchenStatus        KitchenItemStatus @default(QUEUED)
+  startedAt            DateTime?
+  readyAt              DateTime?
+  unitPrice            Decimal           @db.Decimal(16, 2)
+  totalPrice           Decimal           @db.Decimal(16, 2)
+  costOfGoods          Decimal?          @db.Decimal(16, 2)
+  costOfGoodsEstimated Boolean           @default(false)
+
+  order               Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  inventoryItem       InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  menuProduct         MenuProduct?  @relation(fields: [menuProductId], references: [id], onDelete: SetNull)
+  consumptionSnapshot Json?
+
+  @@index([orderId])
+  @@index([inventoryItemId])
+  @@index([menuProductId])
+  @@map("order_items")
+}
+
+model SaleItem {
+  id                   Int      @id @default(autoincrement())
+  saleId               Int
+  inventoryItemId      Int
+  menuProductId        Int?
+  quantity             Float
+  stockQuantity        Decimal  @default(1) @db.Decimal(16, 3)
+  unitPrice            Decimal  @db.Decimal(16, 2)
+  totalPrice           Decimal  @db.Decimal(16, 2)
+  costOfGoods          Decimal? @db.Decimal(16, 2)
+  costOfGoodsEstimated Boolean  @default(false)
+
+  sale                Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  inventoryItem       InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  menuProduct         MenuProduct?  @relation(fields: [menuProductId], references: [id], onDelete: SetNull)
+  consumptionSnapshot Json?
+
+  @@index([saleId])
+  @@index([inventoryItemId])
+  @@index([menuProductId])
+  @@map("sale_items")
+}
+
+model StockMovement {
+  id            Int               @id @default(autoincrement())
+  restaurantId  Int               @default(1)
+  itemId        Int
+  userId        Int
+  supplierId    Int?
+  type          StockMovementType
+  quantity      Float
+  previousStock Float
+  newStock      Float
+  unitCost      Decimal?          @db.Decimal(16, 2)
+  reason        String
+  notes         String?
+  createdAt     DateTime          @default(now())
+
+  item           InventoryItem            @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user           User                     @relation("StockMovementUser", fields: [userId], references: [id], onDelete: Restrict)
+  supplier       Supplier?                @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  restaurant     Restaurant               @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  batchMovements InventoryBatchMovement[]
+
+  @@index([itemId, createdAt])
+  @@index([userId])
+  @@index([type])
+  @@index([reason])
+  @@index([restaurantId, createdAt])
+  @@map("stock_movements")
+}
+
+model InventoryBatch {
+  id                  Int       @id @default(autoincrement())
+  restaurantId        Int       @default(1)
+  inventoryItemId     Int
+  supplierId          Int?
+  purchaseOrderLineId Int?
+  lotCode             String
+  receivedQuantity    Float
+  remainingQuantity   Float
+  receivedAt          DateTime  @default(now())
+  expiresAt           DateTime?
+  unitCost            Decimal?  @db.Decimal(16, 2)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  restaurant        Restaurant               @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  inventoryItem     InventoryItem            @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  supplier          Supplier?                @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  purchaseOrderLine PurchaseOrderLine?       @relation(fields: [purchaseOrderLineId], references: [id], onDelete: SetNull)
+  movements         InventoryBatchMovement[]
+
+  @@unique([restaurantId, inventoryItemId, lotCode])
+  @@index([restaurantId, expiresAt, remainingQuantity])
+  @@index([inventoryItemId, expiresAt, receivedAt])
+  @@map("inventory_batches")
+}
+
+model InventoryBatchMovement {
+  id         Int                             @id @default(autoincrement())
+  batchId    Int
+  movementId Int
+  direction  InventoryBatchMovementDirection
+  quantity   Float
+  createdAt  DateTime                        @default(now())
+
+  batch    InventoryBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  movement StockMovement  @relation(fields: [movementId], references: [id], onDelete: Cascade)
+
+  @@index([batchId, createdAt])
+  @@index([movementId])
+  @@map("inventory_batch_movements")
+}
+
+model Payment {
+  id          Int              @id @default(autoincrement())
+  saleId      Int
+  createdById Int
+  direction   PaymentDirection @default(RECEIPT)
+  amount      Decimal          @db.Decimal(16, 2)
+  method      String
+  reference   String?
+  notes       String?
+  receivedAt  DateTime         @default(now())
+  createdAt   DateTime         @default(now())
+
+  sale      Sale @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  createdBy User @relation("PaymentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([saleId, receivedAt])
+  @@index([direction, receivedAt])
+  @@map("payments")
+}
+
+model Expense {
+  id            Int       @id @default(autoincrement())
+  restaurantId  Int
+  createdById   Int
+  voidedById    Int?
+  category      String
+  description   String
+  vendor        String?
+  amount        Decimal   @db.Decimal(16, 2)
+  paymentMethod String
+  reference     String?
+  notes         String?
+  incurredAt    DateTime  @default(now())
+  voidedAt      DateTime?
+  voidReason    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  createdBy  User       @relation("ExpenseCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  voidedBy   User?      @relation("ExpenseVoider", fields: [voidedById], references: [id], onDelete: SetNull)
+
+  @@index([restaurantId, incurredAt])
+  @@index([restaurantId, category, incurredAt])
+  @@map("expenses")
+}
+
+model DiningTable {
+  id           Int               @id @default(autoincrement())
+  restaurantId Int
+  tableNumber  String
+  area         String?
+  seats        Int               @default(2)
+  status       DiningTableStatus @default(AVAILABLE)
+  notes        String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  restaurant   Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  reservations Reservation[]
+  orders       Order[]
+
+  @@unique([restaurantId, tableNumber])
+  @@index([restaurantId, status])
+  @@map("dining_tables")
+}
+
+model Reservation {
+  id                Int               @id @default(autoincrement())
+  restaurantId      Int
+  createdById       Int
+  tableId           Int?
+  customerName      String
+  phone             String?
+  email             String?
+  partySize         Int
+  startsAt          DateTime
+  durationMinutes   Int               @default(90)
+  status            ReservationStatus @default(BOOKED)
+  specialRequests   String?
+  waitlistPosition  Int?
+  quotedWaitMinutes Int?
+  checkedInAt       DateTime?
+  seatedAt          DateTime?
+  completedAt       DateTime?
+  cancelledAt       DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  restaurant Restaurant   @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  createdBy  User         @relation("ReservationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  table      DiningTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  orders     Order[]
+
+  @@index([restaurantId, startsAt, status])
+  @@index([restaurantId, status, createdAt])
+  @@index([tableId, startsAt, status])
+  @@map("reservations")
+}
+
+model CustomerProfile {
+  id              Int      @id @default(autoincrement())
+  restaurantId    Int
+  name            String
+  email           String
+  emailNormalized String
+  phone           String?
+  loyaltyPoints   Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  restaurant     Restaurant             @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  sales          Sale[]
+  orders         Order[]
+  loyaltyEntries CustomerLoyaltyEntry[]
+
+  @@unique([restaurantId, emailNormalized])
+  @@index([restaurantId, loyaltyPoints])
+  @@map("customer_profiles")
+}
+
+model CustomerLoyaltyEntry {
+  id         Int              @id @default(autoincrement())
+  customerId Int
+  saleId     Int
+  type       LoyaltyEntryType
+  points     Int
+  reason     String
+  createdAt  DateTime         @default(now())
+
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  sale     Sale            @relation(fields: [saleId], references: [id], onDelete: Restrict)
+
+  @@unique([saleId, type])
+  @@index([customerId, createdAt])
+  @@map("customer_loyalty_entries")
+}
+
+model PromotionCampaign {
+  id             Int                   @id @default(autoincrement())
+  restaurantId   Int
+  createdById    Int
+  name           String
+  code           String
+  discountType   PromotionDiscountType
+  value          Decimal               @db.Decimal(10, 2)
+  minimumSpend   Decimal               @default(0) @db.Decimal(16, 2)
+  maxRedemptions Int?
+  redemptions    Int                   @default(0)
+  startsAt       DateTime
+  endsAt         DateTime
+  isActive       Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  createdBy  User       @relation("PromotionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  sales      Sale[]
+  orders     Order[]
+
+  @@unique([restaurantId, code])
+  @@index([restaurantId, isActive, startsAt, endsAt])
+  @@map("promotion_campaigns")
+}
+
+model PurchaseOrder {
+  id           Int                 @id @default(autoincrement())
+  restaurantId Int                 @default(1)
+  supplierId   Int
+  createdById  Int
+  approvedById Int?
+  orderNumber  String
+  status       PurchaseOrderStatus @default(DRAFT)
+  notes        String?
+  sentAt       DateTime?
+  receivedAt   DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  restaurant Restaurant          @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  supplier   Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy  User                @relation("PurchaseOrderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy User?               @relation("PurchaseOrderApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  lines      PurchaseOrderLine[]
+
+  @@unique([restaurantId, orderNumber])
+  @@index([restaurantId, status, createdAt])
+  @@index([supplierId, status])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id                Int      @id @default(autoincrement())
+  purchaseOrderId   Int
+  inventoryItemId   Int
+  requestedQuantity Float
+  receivedQuantity  Float    @default(0)
+  unitCost          Decimal? @db.Decimal(16, 2)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  purchaseOrder PurchaseOrder    @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem    @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+  batches       InventoryBatch[]
+
+  @@unique([purchaseOrderId, inventoryItemId])
+  @@index([inventoryItemId])
+  @@map("purchase_order_lines")
+}
+
+model StockAdjustment {
+  id               Int      @id @default(autoincrement())
+  restaurantId     Int      @default(1)
+  itemId           Int
+  userId           Int
+  previousStock    Float
+  newStock         Float
+  adjustmentAmount Float
+  reason           String
+  notes            String?
+  createdAt        DateTime @default(now())
+
+  item       InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user       User          @relation("StockAdjustmentUser", fields: [userId], references: [id], onDelete: Restrict)
+  restaurant Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+  @@index([userId])
+  @@index([restaurantId, createdAt])
+  @@map("stock_adjustments")
+}
+
+model WasteRecord {
+  id            Int      @id @default(autoincrement())
+  restaurantId  Int      @default(1)
+  itemId        Int
+  userId        Int
+  quantity      Float
+  reason        String
+  estimatedCost Decimal? @db.Decimal(16, 2)
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  item       InventoryItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user       User          @relation("WasteRecordUser", fields: [userId], references: [id], onDelete: Restrict)
+  restaurant Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@index([itemId, createdAt])
+  @@index([userId])
+  @@index([restaurantId, createdAt])
+  @@map("waste_records")
+}
+
+model MenuCategory {
+  id           Int      @id @default(autoincrement())
+  restaurantId Int      @default(1)
+  name         String
+  description  String?
+  imageUrl     String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  products   MenuProduct[]
+  restaurant Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+
+  @@unique([restaurantId, name], map: "menu_categories_restaurantId_name_key")
+  @@index([isActive])
+  @@index([restaurantId])
+  @@map("menu_categories")
+}
+
+model MenuProduct {
+  id                 Int      @id @default(autoincrement())
+  restaurantId       Int      @default(1)
+  name               String
+  description        String?
+  price              Decimal  @db.Decimal(16, 2)
+  imageUrl           String?
+  isAvailable        Boolean  @default(true)
+  isActive           Boolean  @default(true)
+  categoryId         Int
+  stockItemId        Int?
+  stockQuantity      Decimal  @default(1) @db.Decimal(16, 3)
+  prepTimeMinutes    Int      @default(15)
+  allergens          String[] @default([])
+  recipeInstructions String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  category          MenuCategory       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  stockItem         InventoryItem?     @relation(fields: [stockItemId], references: [id], onDelete: SetNull)
+  restaurant        Restaurant         @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  orderItems        OrderItem[]
+  saleItems         SaleItem[]
+  recipeIngredients RecipeIngredient[]
+
+  @@index([categoryId])
+  @@index([isAvailable])
+  @@index([isActive])
+  @@index([name])
+  @@index([restaurantId])
+  @@index([stockItemId])
+  @@map("menu_products")
+}
+
+model RecipeIngredient {
+  id              Int      @id @default(autoincrement())
+  restaurantId    Int      @default(1)
+  menuProductId   Int
+  inventoryItemId Int
+  quantity        Decimal  @db.Decimal(16, 3)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  restaurant    Restaurant    @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  menuProduct   MenuProduct   @relation(fields: [menuProductId], references: [id], onDelete: Cascade)
+  inventoryItem InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Restrict)
+
+  @@unique([menuProductId, inventoryItemId])
+  @@index([restaurantId, menuProductId])
+  @@index([inventoryItemId])
+  @@map("recipe_ingredients")
+}
+
+model FoodSafetyTask {
+  id            Int      @id @default(autoincrement())
+  restaurantId  Int      @default(1)
+  title         String
+  area          String
+  instructions  String?
+  intervalHours Int      @default(24)
+  nextDueAt     DateTime @default(now())
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  logs       FoodSafetyLog[]
+
+  @@index([restaurantId, isActive, nextDueAt])
+  @@map("food_safety_tasks")
+}
+
+model FoodSafetyLog {
+  id           Int      @id @default(autoincrement())
+  restaurantId Int      @default(1)
+  taskId       Int
+  userId       Int
+  note         String?
+  completedAt  DateTime @default(now())
+
+  restaurant Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Restrict)
+  task       FoodSafetyTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user       User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([restaurantId, completedAt])
+  @@index([taskId, completedAt])
+  @@map("food_safety_logs")
+}

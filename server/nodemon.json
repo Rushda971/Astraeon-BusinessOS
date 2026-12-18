@@ -1,0 +1,5 @@
+{
+  "watch": ["src"],
+  "ignore": ["src/generated/**"],
+  "ext": "js,mjs,cjs,json"
+}

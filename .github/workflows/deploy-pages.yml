@@ -35,7 +35,9 @@ jobs:
         uses: actions/configure-pages@v5
 
       - name: Build frontend
-        run: npm run build --prefix client/app
+        run: |
+          node -e "const value = process.env.VITE_API_BASE_URL; if (!value) throw new Error('Set the VITE_API_BASE_URL Actions variable to the deployed API origin before publishing.'); const url = new URL(value); if (url.protocol !== 'https:' || url.origin !== value) throw new Error('VITE_API_BASE_URL must be an HTTPS origin without a path or trailing slash.');"
+          npm run build --prefix client/app
         env:
           GITHUB_PAGES: 'true'
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}

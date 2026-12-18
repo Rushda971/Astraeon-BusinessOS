@@ -5,5 +5,8 @@ export const salesApi = {
   getSale: (id) => apiRequest('/api/sales/' + id, { authenticated: true }),
   createSale: (data) => apiRequest('/api/sales', { method: 'POST', authenticated: true, body: JSON.stringify(data) }),
   updateStatus: (id, data) => apiRequest('/api/sales/' + id + '/status', { method: 'PATCH', authenticated: true, body: JSON.stringify(data) }),
+  addPayment: (id, data) => apiRequest('/api/sales/' + id + '/payments', { method: 'POST', authenticated: true, body: JSON.stringify(data) }),
+  reconcilePayment: (id, data) => apiRequest('/api/sales/' + id + '/payments/reconcile', { method: 'POST', authenticated: true, body: JSON.stringify(data) }),
+  refund: (id, data) => apiRequest('/api/sales/' + id + '/refunds', { method: 'POST', authenticated: true, body: JSON.stringify(data) }),
   getSummary: () => apiRequest('/api/sales/summary', { authenticated: true }),
 };

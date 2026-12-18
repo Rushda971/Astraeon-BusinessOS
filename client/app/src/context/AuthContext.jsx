@@ -16,7 +16,7 @@ export function AuthProvider({ children }) {
     }
 
     apiRequest('/api/auth/profile', { authenticated: true })
-      .then((response) => { if (active) setUser(response.data.user); })
+      .then((response) => { if (active) setUser({ ...response.data.user, permissions: response.data.permissions || [] }); })
       .catch(() => { if (active) setUser(null); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -28,8 +28,10 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
+  const hasPermission = useCallback((permission) => Boolean(user?.permissions?.includes(permission)), [user]);
+
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, isAuthenticated: Boolean(user), logout }}>
+    <AuthContext.Provider value={{ user, setUser, loading, isAuthenticated: Boolean(user), hasPermission, logout }}>
       {children}
     </AuthContext.Provider>
   );

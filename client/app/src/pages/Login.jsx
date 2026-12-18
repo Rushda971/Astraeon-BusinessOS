@@ -24,9 +24,10 @@ export default function Login() {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      setToken(res.data.token);
-      setUser(res.data.user);
-      navigate('/dashboard');
+      setToken(res.data.token, rememberMe);
+      setUser({ ...res.data.user, permissions: res.data.permissions || [] });
+      const landing = { OWNER: '/dashboard', MANAGER: '/dashboard', HEAD_CHEF: '/orders', CHEF: '/orders', CASHIER: '/sales', INVENTORY_MANAGER: '/inventory', ACCOUNTANT: '/sales', STAFF: '/orders' };
+      navigate(landing[res.data.user.role] || '/dashboard');
     } catch (err) {
       setError(err.message);
     } finally {

@@ -7,6 +7,8 @@ dotenv.config({ path: fileURLToPath(new URL("../../.env", import.meta.url)) });
 
 const requiredMailSettings = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "MAIL_FROM"];
 const missingMailSettings = requiredMailSettings.filter((name) => !process.env[name]?.trim());
+const resendApiKey = process.env.RESEND_API_KEY?.trim();
+const mailFrom = process.env.MAIL_FROM?.trim();
 const smtpPort = Number(process.env.SMTP_PORT);
 const portIsValid = Number.isInteger(smtpPort) && smtpPort > 0 && smtpPort < 65536;
 const smtpSecure = process.env.SMTP_SECURE
@@ -15,7 +17,9 @@ const smtpSecure = process.env.SMTP_SECURE
 
 let transporter;
 let verification;
-if (missingMailSettings.length === 0 && portIsValid) {
+if (resendApiKey && mailFrom) {
+  console.log("Email delivery configured with Resend API.");
+} else if (missingMailSettings.length === 0 && portIsValid) {
   transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST.trim(),
     port: smtpPort,
@@ -53,6 +57,27 @@ const verifyTransporter = async () => {
 };
 
 export const sendAuthEmail = async ({ to, subject, text }) => {
+  if (resendApiKey && mailFrom) {
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ from: mailFrom, to: [to], subject, text }),
+      });
+      if (!response.ok) {
+        console.error("Authentication email send failed.", { provider: "resend", status: response.status });
+        throw new Error("Email provider rejected the request.");
+      }
+      return;
+    } catch (error) {
+      console.error("Authentication email send failed.", { provider: "resend", message: error.message });
+      throw new AppError("Email delivery is temporarily unavailable. Please try again later.", 503);
+    }
+  }
+
   if (!(await verifyTransporter())) {
     throw new AppError("Email delivery is temporarily unavailable. Please try again later.", 503);
   }

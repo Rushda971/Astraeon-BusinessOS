@@ -3,12 +3,16 @@ import bcrypt from "bcrypt";
 import prisma from "../config/prisma.js";
 import { AppError } from "../utils/app-error.js";
 import { buildOtpEmail } from "../utils/auth-email.js";
-import { generateToken } from "../utils/jwt.js";
+import { generateSessionToken } from "../utils/jwt.js";
 import { sendAuthEmail } from "../utils/mail.js";
+import { permissionsForRole } from "../utils/permissions.js";
+import { recordAuditEvent } from "../utils/audit.js";
 import { OTP_COOLDOWN_MS, OTP_TTL_MS, generateOtp, hashOtp, otpMatches } from "../utils/otp.js";
 import {
   validateForgotPasswordInput,
   validateLoginInput,
+  validateProfileInput,
+  validateChangePasswordInput,
   validateOtpInput,
   validateRegisterInput,
   validateResetPasswordInput,
@@ -31,6 +35,7 @@ const publicUserFields = {
   role: true,
   createdAt: true,
   updatedAt: true,
+  restaurant: { select: { id: true, name: true } },
 };
 
 const issueOtp = async (user, purpose) => {
@@ -52,7 +57,7 @@ const ensureCooldown = (sentAt) => {
 
 export const register = async (req, res, next) => {
   try {
-    const { fullName, email, password } = validateRegisterInput(req.body);
+    const { fullName, restaurantName, email, password } = validateRegisterInput(req.body);
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
@@ -60,18 +65,23 @@ export const register = async (req, res, next) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, PASSWORD_SALT_ROUNDS);
-    const user = await prisma.user.create({
-      // Never rely on a database default for a public registration role.
-      data: { fullName, email, password: hashedPassword, role: "STAFF" },
-      select: publicUserFields,
+    const user = await prisma.$transaction(async (tx) => {
+      const restaurant = await tx.restaurant.create({ data: { name: restaurantName } });
+      return tx.user.create({
+        // The first account for a new restaurant owns that isolated workspace.
+        data: { fullName, email, password: hashedPassword, role: "OWNER", restaurantId: restaurant.id },
+        select: { ...publicUserFields, restaurantId: true },
+      });
     });
 
     try {
       await issueOtp(user, "verification");
     } catch (error) {
       await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+      await prisma.restaurant.delete({ where: { id: user.restaurantId } }).catch(() => undefined);
       throw error;
     }
+    delete user.restaurantId;
     return res.status(201).json({
       success: true,
       message: "Registration successful. OTP sent successfully.",
@@ -85,24 +95,30 @@ export const register = async (req, res, next) => {
 export const login = async (req, res, next) => {
   try {
     const { email, password } = validateLoginInput(req.body);
-    const user = await prisma.user.findUnique({ where: { email } });
+    const user = await prisma.user.findUnique({ where: { email }, include: { restaurant: { select: { id: true, name: true } } } });
 
     // Use the same response for an unknown email and incorrect password.
     if (!user || !(await bcrypt.compare(password, user.password))) {
+      if (user) await recordAuditEvent({ restaurantId: user.restaurantId, actorId: user.id, action: 'LOGIN_FAILED', resourceType: 'AUTH', outcome: 'DENIED' }).catch(() => undefined);
       throw new AppError("Invalid email or password.", 401);
     }
 
     if (!user.emailVerified) {
+      await recordAuditEvent({ restaurantId: user.restaurantId, actorId: user.id, action: 'LOGIN_FAILED', resourceType: 'AUTH', outcome: 'DENIED', metadata: { reason: 'EMAIL_UNVERIFIED' } }).catch(() => undefined);
       throw new AppError("Email is not verified.", 403);
     }
 
     if (user.status === "INACTIVE") {
+      await recordAuditEvent({ restaurantId: user.restaurantId, actorId: user.id, action: 'LOGIN_FAILED', resourceType: 'AUTH', outcome: 'DENIED', metadata: { reason: 'ACCOUNT_INACTIVE' } }).catch(() => undefined);
       throw new AppError("This account is inactive.", 403);
     }
 
-    const token = generateToken(user);
-    const safeUser = { ...user };
-    delete safeUser.password;
+    const session = generateSessionToken(user);
+    await prisma.authSession.deleteMany({ where: { expiresAt: { lt: new Date() } } });
+    await prisma.authSession.create({ data: { tokenId: session.sessionId, userId: user.id, expiresAt: session.expiresAt } });
+    const safeUser = { id: user.id, fullName: user.fullName, email: user.email, role: user.role, status: user.status, createdAt: user.createdAt, updatedAt: user.updatedAt };
+    await recordAuditEvent({ restaurantId: user.restaurantId, actorId: user.id, action: 'LOGIN_SUCCEEDED', resourceType: 'AUTH' }).catch(() => undefined);
+    delete safeUser.restaurantId;
 
     // The React client authenticates every protected API request with this JWT.
     // Remove legacy cookie sessions so a stale cookie cannot interfere with the
@@ -111,7 +127,7 @@ export const login = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: "Login successful.",
-      data: { token, user: safeUser },
+      data: { token: session.token, user: safeUser, permissions: permissionsForRole(user.role) },
     });
   } catch (error) {
     return next(error);
@@ -166,9 +182,12 @@ export const resetPassword = async (req, res, next) => {
     if (!user.resetOtpExpiresAt || user.resetOtpExpiresAt <= new Date()) throw new AppError("OTP expired.", 400);
     if (!otpMatches(otp, user.resetOtpHash)) throw new AppError("Invalid OTP.", 400);
 
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { password: await bcrypt.hash(password, PASSWORD_SALT_ROUNDS), resetOtpHash: null, resetOtpExpiresAt: null, resetOtpSentAt: null },
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { password: await bcrypt.hash(password, PASSWORD_SALT_ROUNDS), resetOtpHash: null, resetOtpExpiresAt: null, resetOtpSentAt: null },
+      });
+      await tx.authSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
     });
     return res.status(200).json({ success: true, message: "Password reset successful." });
   } catch (error) { return next(error); }
@@ -185,14 +204,61 @@ export const getProfile = async (req, res, next) => {
       throw new AppError("User no longer exists.", 404);
     }
 
-    return res.status(200).json({ success: true, data: { user } });
+    return res.status(200).json({ success: true, data: { user, permissions: permissionsForRole(user.role) } });
   } catch (error) {
     return next(error);
   }
 };
 
+export const updateProfile = async (req, res, next) => {
+  try {
+    const { fullName } = validateProfileInput(req.body);
+    const user = await prisma.user.update({ where: { id: req.user.id }, data: { fullName }, select: publicUserFields });
+    return res.status(200).json({ success: true, message: "Profile updated successfully.", data: { user } });
+  } catch (error) { return next(error); }
+};
+
+export const changePassword = async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = validateChangePasswordInput(req.body);
+    const user = await prisma.user.findUnique({ where: { id: req.user.id } });
+    if (!user || !(await bcrypt.compare(currentPassword, user.password))) throw new AppError("Current password is incorrect.", 400);
+    const password = await bcrypt.hash(newPassword, PASSWORD_SALT_ROUNDS);
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: req.user.id }, data: { password } });
+      await tx.authSession.updateMany({ where: { userId: req.user.id, tokenId: { not: req.authSessionId }, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
+    await recordAuditEvent({ restaurantId: req.user.restaurantId, actorId: req.user.id, action: 'PASSWORD_CHANGED', resourceType: 'SECURITY' }).catch(() => undefined);
+    return res.status(200).json({ success: true, message: "Password changed. Other active sessions were signed out." });
+  } catch (error) { return next(error); }
+};
+
+export const getSessions = async (req, res, next) => {
+  try {
+    const sessions = await prisma.authSession.findMany({
+      where: { userId: req.user.id, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { tokenId: true, createdAt: true, expiresAt: true },
+      orderBy: { createdAt: "desc" },
+    });
+    return res.status(200).json({ success: true, data: { sessions: sessions.map(({ tokenId, ...session }) => ({ ...session, id: tokenId, current: tokenId === req.authSessionId })) } });
+  } catch (error) { return next(error); }
+};
+
+export const revokeSession = async (req, res, next) => {
+  try {
+    const tokenId = String(req.params.tokenId || "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(tokenId)) throw new AppError("Session id is invalid.", 400);
+    const result = await prisma.authSession.updateMany({ where: { tokenId, userId: req.user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    if (!result.count) throw new AppError("Session not found or already signed out.", 404);
+    return res.status(200).json({ success: true, message: "Session signed out successfully.", data: { current: tokenId === req.authSessionId } });
+  } catch (error) { return next(error); }
+};
+
 export const logout = async (req, res, next) => {
   try {
+    if (req.authSessionId) {
+      await prisma.authSession.updateMany({ where: { tokenId: req.authSessionId, revokedAt: null }, data: { revokedAt: new Date() } });
+    }
     res.clearCookie("astraeon_session", { ...sessionCookieOptions, maxAge: undefined });
     return res.status(200).json({
       success: true,
