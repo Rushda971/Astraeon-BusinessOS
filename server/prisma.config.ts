@@ -1,5 +1,14 @@
 import "dotenv/config";
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
+
+const datasourceUrl =
+  process.env.DIRECT_URL ||
+  process.env.DATABASE_URL_UNPOOLED ||
+  process.env.DATABASE_URL;
+
+if (!datasourceUrl) {
+  throw new Error("Set DIRECT_URL or DATABASE_URL_UNPOOLED before running Prisma migrations.");
+}
 
 export default defineConfig({
   schema: "prisma/postgres/schema.prisma",
@@ -7,6 +16,6 @@ export default defineConfig({
     path: "prisma/postgres/migrations",
   },
   datasource: {
-    // Neon exposes a direct, unpooled URL alongside its pooled application URL.\n    // Keep DIRECT_URL as an explicit override for local development.\n    url: process.env.DIRECT_URL || process.env.DATABASE_URL_UNPOOLED || env("DATABASE_URL"),
+    url: datasourceUrl,
   },
 });
