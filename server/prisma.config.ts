@@ -7,6 +7,6 @@ export default defineConfig({
     path: "prisma/postgres/migrations",
   },
   datasource: {
-    // Neon exposes a direct, unpooled URL alongside its pooled application URL.\n    // Keep DIRECT_URL as an explicit override for local development.\n    url: process.env.DIRECT_URL || env("DATABASE_URL_UNPOOLED"),
+    // Neon exposes a direct, unpooled URL alongside its pooled application URL.\n    // Keep DIRECT_URL as an explicit override for local development.\n    url: process.env.DIRECT_URL || process.env.DATABASE_URL_UNPOOLED || env("DATABASE_URL"),
   },
 });
